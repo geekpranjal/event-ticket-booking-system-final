@@ -60,6 +60,11 @@ function App() {
                 />
 
                 <Route
+                    path="/bookings"
+                    element={<Navigate to="/my-bookings" replace />}
+                />
+
+                <Route
                     path="/admin"
                     element={
                         <AdminRoute>
