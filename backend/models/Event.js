@@ -43,6 +43,18 @@ const eventSchema = new mongoose.Schema(
             type: Number,
             required: true,
             min: 0
+        },
+
+        description: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+
+        imageUrl: {
+            type: String,
+            trim: true,
+            default: ""
         }
     },
     {

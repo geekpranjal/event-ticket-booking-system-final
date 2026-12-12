@@ -655,3 +655,146 @@ describe("Event Unique Code Update Validation", () => {
         expect(response.body.message).toBe("Event code already exists");
     });
 });
+
+
+describe("Event Sorting & Pagination API", () => {
+    beforeEach(async () => {
+        await Event.create([
+            {
+                eventCode: "SORT001",
+                name: "Mid Event",
+                venue: "Delhi",
+                category: "Technology",
+                date: "2027-05-15T10:00:00.000Z",
+                ticketPrice: 500,
+                seatsAvailable: 40
+            },
+            {
+                eventCode: "SORT002",
+                name: "Late Budget Event",
+                venue: "Mumbai",
+                category: "Music",
+                date: "2027-08-15T10:00:00.000Z",
+                ticketPrice: 200,
+                seatsAvailable: 60
+            },
+            {
+                eventCode: "SORT003",
+                name: "Early Premium Event",
+                venue: "Bengaluru",
+                category: "Business",
+                date: "2027-03-15T10:00:00.000Z",
+                ticketPrice: 1500,
+                seatsAvailable: 25
+            }
+        ]);
+    });
+
+    test("should sort events by ticketPrice ascending and descending", async () => {
+        const ascRes = await request(app).get(
+            "/api/events/search?sortBy=ticketPrice&order=asc"
+        );
+        expect(ascRes.statusCode).toBe(200);
+        expect(ascRes.body.events.map((e) => e.ticketPrice)).toEqual([200, 500, 1500]);
+
+        const descRes = await request(app).get(
+            "/api/events/search?sortBy=ticketPrice&order=desc"
+        );
+        expect(descRes.statusCode).toBe(200);
+        expect(descRes.body.events.map((e) => e.ticketPrice)).toEqual([1500, 500, 200]);
+    });
+
+    test("should sort events by date descending", async () => {
+        const res = await request(app).get("/api/events/search?sortBy=date&order=desc");
+        expect(res.statusCode).toBe(200);
+        expect(res.body.events.map((e) => e.eventCode)).toEqual([
+            "SORT002",
+            "SORT001",
+            "SORT003"
+        ]);
+    });
+
+    test("should paginate events when page and limit are provided", async () => {
+        const page1 = await request(app).get(
+            "/api/events/search?sortBy=date&order=asc&page=1&limit=2"
+        );
+        expect(page1.statusCode).toBe(200);
+        expect(page1.body.events).toHaveLength(2);
+        expect(page1.body.totalCount).toBe(3);
+        expect(page1.body.hasMore).toBe(true);
+        expect(page1.body.events.map((e) => e.eventCode)).toEqual(["SORT003", "SORT001"]);
+
+        const page2 = await request(app).get(
+            "/api/events/search?sortBy=date&order=asc&page=2&limit=2"
+        );
+        expect(page2.statusCode).toBe(200);
+        expect(page2.body.events).toHaveLength(1);
+        expect(page2.body.totalCount).toBe(3);
+        expect(page2.body.hasMore).toBe(false);
+        expect(page2.body.events[0].eventCode).toBe("SORT002");
+    });
+});
+
+
+describe("Event Description & ImageUrl Support", () => {
+    test("should create and update an event with optional description and imageUrl", async () => {
+        const createRes = await request(app)
+            .post("/api/events")
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                eventCode: "MEDIA001",
+                name: "Developer Summit",
+                venue: "Bengaluru",
+                category: "Technology",
+                date: "2027-09-20T10:00:00.000Z",
+                ticketPrice: 999,
+                seatsAvailable: 120,
+                description: "Annual full-stack engineering conference.",
+                imageUrl: "https://example.com/images/dev-summit.jpg"
+            });
+
+        expect(createRes.statusCode).toBe(201);
+        expect(createRes.body.event.description).toBe(
+            "Annual full-stack engineering conference."
+        );
+        expect(createRes.body.event.imageUrl).toBe(
+            "https://example.com/images/dev-summit.jpg"
+        );
+
+        const eventId = createRes.body.event._id;
+        const updateRes = await request(app)
+            .put(`/api/events/${eventId}`)
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                description: "Updated two-day developer summit.",
+                imageUrl: "https://example.com/images/dev-summit-v2.jpg"
+            });
+
+        expect(updateRes.statusCode).toBe(200);
+        expect(updateRes.body.event.description).toBe(
+            "Updated two-day developer summit."
+        );
+        expect(updateRes.body.event.imageUrl).toBe(
+            "https://example.com/images/dev-summit-v2.jpg"
+        );
+    });
+
+    test("should preserve defaults when description and imageUrl are omitted", async () => {
+        const createRes = await request(app)
+            .post("/api/events")
+            .set("Authorization", `Bearer ${adminToken}`)
+            .send({
+                eventCode: "MEDIA002",
+                name: "Minimal Event",
+                venue: "Delhi",
+                category: "Business",
+                date: "2027-10-10T10:00:00.000Z",
+                ticketPrice: 300,
+                seatsAvailable: 50
+            });
+
+        expect(createRes.statusCode).toBe(201);
+        expect(createRes.body.event.description).toBe("");
+        expect(createRes.body.event.imageUrl).toBe("");
+    });
+});

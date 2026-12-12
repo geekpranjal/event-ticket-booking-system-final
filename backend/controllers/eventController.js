@@ -13,7 +13,9 @@ const createEvent = async (req, res) => {
             category,
             date,
             ticketPrice,
-            seatsAvailable
+            seatsAvailable,
+            description = "",
+            imageUrl = ""
         } = req.body;
 
         if (
@@ -47,7 +49,9 @@ const createEvent = async (req, res) => {
             category,
             date,
             ticketPrice,
-            seatsAvailable
+            seatsAvailable,
+            description,
+            imageUrl
         });
 
         return res.status(201).json({
@@ -78,17 +82,59 @@ const createEvent = async (req, res) => {
     }
 };
 
+const buildSortAndPagination = async (filters, query = {}) => {
+    const { sortBy, order, page, limit } = query;
+    const direction = String(order).toLowerCase() === "desc" ? -1 : 1;
+
+    const sort =
+        sortBy === "ticketPrice" || sortBy === "price"
+            ? { ticketPrice: direction, date: 1 }
+            : { date: direction };
+
+    const parsedLimit = Number.parseInt(limit, 10);
+    const usePagination = Number.isInteger(parsedLimit) && parsedLimit > 0;
+
+    if (!usePagination) {
+        const events = await Event.find(filters).sort(sort);
+        return {
+            events,
+            count: events.length,
+            totalCount: events.length,
+            hasMore: false
+        };
+    }
+
+    const safeLimit = Math.min(100, parsedLimit);
+    const parsedPage = Number.parseInt(page, 10);
+    const safePage = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const skip = (safePage - 1) * safeLimit;
+
+    const [events, totalCount] = await Promise.all([
+        Event.find(filters).sort(sort).skip(skip).limit(safeLimit),
+        Event.countDocuments(filters)
+    ]);
+
+    return {
+        events,
+        count: events.length,
+        totalCount,
+        page: safePage,
+        limit: safeLimit,
+        hasMore: skip + events.length < totalCount
+    };
+};
+
 // Get all upcoming events
 const getUpcomingEvents = async (req, res) => {
     try {
-        const events = await Event.find({
-            date: { $gte: new Date() }
-        }).sort({ date: 1 });
+        const result = await buildSortAndPagination(
+            { date: { $gte: new Date() } },
+            req.query
+        );
 
         return res.status(200).json({
             success: true,
-            count: events.length,
-            events
+            ...result
         });
     } catch (error) {
         return res.status(500).json({
@@ -187,12 +233,11 @@ const searchEvents = async (req, res) => {
             }
         }
 
-        const events = await Event.find(filters).sort({ date: 1 });
+        const result = await buildSortAndPagination(filters, req.query);
 
         return res.status(200).json({
             success: true,
-            count: events.length,
-            events
+            ...result
         });
     } catch (error) {
         return res.status(500).json({
@@ -215,7 +260,9 @@ const updateEvent = async (req, res) => {
             "category",
             "date",
             "ticketPrice",
-            "seatsAvailable"
+            "seatsAvailable",
+            "description",
+            "imageUrl"
         ];
 
         const updates = {};

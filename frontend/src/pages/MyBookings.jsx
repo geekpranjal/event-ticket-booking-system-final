@@ -1,18 +1,28 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { Calendar, Hash, MapPin, Search, Ticket } from "lucide-react";
 import API from "../services/api";
 import { useAuth } from "../context/useAuth";
+import { useToast } from "../context/useToast";
+import LoadingSkeleton from "../components/LoadingSkeleton";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 function MyBookings() {
     const { token } = useAuth();
+    const { showToast } = useToast();
+
     const [bookings, setBookings] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
     const [cancellingId, setCancellingId] = useState(null);
+    const [bookingToCancel, setBookingToCancel] = useState(null);
+
+    const [searchTerm, setSearchTerm] = useState("");
+    const [statusFilter, setStatusFilter] = useState("all");
 
     const loadBookings = useCallback(async () => {
-        const response = await API.get("/bookings/my-bookings");
+        const response = await API.get("/bookings/me");
         return response.data.bookings || [];
     }, []);
 
@@ -23,10 +33,13 @@ function MyBookings() {
             const data = await loadBookings();
             setBookings(data);
         } catch (err) {
-            setError(
+            const msg =
                 err.response?.data?.message ||
-                    "Unable to load your bookings."
-            );
+                (!err.response
+                    ? "Unable to reach the backend server. Please try again."
+                    : "Unable to load your bookings.");
+            setError(msg);
+            showToast(msg, "error");
         } finally {
             setLoading(false);
         }
@@ -50,7 +63,9 @@ function MyBookings() {
                 if (isMounted) {
                     setError(
                         err.response?.data?.message ||
-                            "Unable to load your bookings."
+                            (!err.response
+                                ? "Unable to reach the backend server. Please try again."
+                                : "Unable to load your bookings.")
                     );
                 }
             })
@@ -65,35 +80,63 @@ function MyBookings() {
         };
     }, [token, loadBookings]);
 
-    // Cancel a booking
-    const handleCancel = async (bookingId) => {
-        const confirmed = window.confirm(
-            "Are you sure you want to cancel this booking?"
-        );
+    const filteredBookings = useMemo(() => {
+        const query = searchTerm.trim().toLowerCase();
 
-        if (!confirmed) return;
+        return bookings.filter((booking) => {
+            if (statusFilter !== "all" && booking.status !== statusFilter) {
+                return false;
+            }
 
+            if (!query) {
+                return true;
+            }
+
+            const fields = [
+                booking._id,
+                booking.event?.name,
+                booking.event?.venue,
+                booking.event?.category
+            ];
+
+            return fields.some((field) =>
+                String(field || "").toLowerCase().includes(query)
+            );
+        });
+    }, [bookings, searchTerm, statusFilter]);
+
+    const hasActiveFilters =
+        searchTerm.trim() !== "" || statusFilter !== "all";
+
+    const handleResetFilters = () => {
+        setSearchTerm("");
+        setStatusFilter("all");
+    };
+
+    const handleConfirmCancel = async () => {
+        if (!bookingToCancel) return;
+
+        const bookingId = bookingToCancel._id;
         setCancellingId(bookingId);
         setMessage("");
         setError("");
 
         try {
-            const response = await API.patch(
-                `/bookings/${bookingId}/cancel`
-            );
+            const response = await API.post(`/bookings/${bookingId}/cancel`);
 
-            setMessage(
-                response.data.message ||
-                    "Booking cancelled successfully."
-            );
+            const successMsg =
+                response.data.message || "Booking cancelled successfully.";
+            setMessage(successMsg);
+            showToast(successMsg, "success");
 
             const data = await loadBookings();
             setBookings(data);
+            setBookingToCancel(null);
         } catch (err) {
-            setError(
-                err.response?.data?.message ||
-                    "Unable to cancel booking."
-            );
+            const errMsg =
+                err.response?.data?.message || "Unable to cancel booking.";
+            setError(errMsg);
+            showToast(errMsg, "error");
         } finally {
             setCancellingId(null);
         }
@@ -102,10 +145,15 @@ function MyBookings() {
     if (loading) {
         return (
             <main className="page-container">
-                <h1>My Bookings</h1>
-                <div className="state-card">
-                    <p>Loading your bookings...</p>
+                <div className="page-header">
+                    <div>
+                        <h1>My Bookings</h1>
+                        <p className="page-subtitle">
+                            Loading your booking history...
+                        </p>
+                    </div>
                 </div>
+                <LoadingSkeleton count={3} />
             </main>
         );
     }
@@ -114,7 +162,7 @@ function MyBookings() {
         return (
             <main className="page-container">
                 <h1>My Bookings</h1>
-                <div className="state-card error-card">
+                <div className="state-card error-card" role="alert">
                     <p>{error}</p>
                     <button
                         type="button"
@@ -142,6 +190,62 @@ function MyBookings() {
                 </Link>
             </div>
 
+            {bookings.length > 0 && (
+                <section
+                    className="filter-panel bookings-filter-bar"
+                    aria-label="Search and filter bookings"
+                >
+                    <div className="bookings-filter-controls">
+                        <div className="filter-field bookings-search-field">
+                            <label htmlFor="booking-search">
+                                Search Bookings
+                            </label>
+                            <div className="input-with-icon">
+                                <Search size={16} />
+                                <input
+                                    id="booking-search"
+                                    type="text"
+                                    placeholder="Search by booking ID, event name, or venue"
+                                    value={searchTerm}
+                                    onChange={(e) =>
+                                        setSearchTerm(e.target.value)
+                                    }
+                                />
+                            </div>
+                        </div>
+
+                        <div className="filter-field bookings-status-field">
+                            <label htmlFor="booking-status-filter">
+                                Booking Status
+                            </label>
+                            <select
+                                id="booking-status-filter"
+                                value={statusFilter}
+                                onChange={(e) =>
+                                    setStatusFilter(e.target.value)
+                                }
+                            >
+                                <option value="all">All Statuses</option>
+                                <option value="confirmed">Confirmed</option>
+                                <option value="cancelled">Cancelled</option>
+                            </select>
+                        </div>
+
+                        {hasActiveFilters && (
+                            <div className="bookings-reset-wrap">
+                                <button
+                                    type="button"
+                                    onClick={handleResetFilters}
+                                    className="btn btn-outline"
+                                >
+                                    Clear Filters
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </section>
+            )}
+
             {message && (
                 <div className="alert alert-success" role="status">
                     {message}
@@ -161,22 +265,43 @@ function MyBookings() {
                         Browse Upcoming Events
                     </Link>
                 </div>
+            ) : filteredBookings.length === 0 ? (
+                <div className="state-card">
+                    <p>No bookings match your search or status filter.</p>
+                    <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="btn btn-primary"
+                    >
+                        Reset Filters
+                    </button>
+                </div>
             ) : (
                 <div className="cards-grid">
-                    {bookings.map((booking) => {
+                    {filteredBookings.map((booking) => {
                         const eventDate = booking.event?.date
                             ? new Date(booking.event.date)
                             : null;
                         const isPastEvent =
                             eventDate && eventDate <= new Date();
+                        const canCancel =
+                            booking.status === "confirmed" &&
+                            Boolean(booking.event) &&
+                            !isPastEvent;
 
                         return (
-                            <article key={booking._id} className="card">
+                            <article key={booking._id} className="card booking-card">
                                 <div className="card-header">
-                                    <h2>
-                                        {booking.event?.name ||
-                                            "Event no longer available"}
-                                    </h2>
+                                    <div>
+                                        <span className="booking-id-pill">
+                                            <Hash size={12} />
+                                            Booking ID: {booking._id}
+                                        </span>
+                                        <h2>
+                                            {booking.event?.name ||
+                                                "Event no longer available"}
+                                        </h2>
+                                    </div>
                                     <span
                                         className={`status-badge status-${booking.status}`}
                                     >
@@ -185,67 +310,100 @@ function MyBookings() {
                                 </div>
 
                                 <div className="card-details">
-                                    <p>
-                                        <strong>Venue:</strong>{" "}
-                                        {booking.event?.venue || "Not available"}
+                                    <p className="detail-icon-row">
+                                        <MapPin size={15} />
+                                        <span>
+                                            <strong>Venue:</strong>{" "}
+                                            {booking.event?.venue ||
+                                                "Not available"}
+                                        </span>
                                     </p>
                                     <p>
                                         <strong>Category:</strong>{" "}
                                         {booking.event?.category ||
                                             "Not available"}
                                     </p>
-                                    <p>
-                                        <strong>Event Date:</strong>{" "}
-                                        {eventDate
-                                            ? eventDate.toLocaleString()
-                                            : "Not available"}
+                                    <p className="detail-icon-row">
+                                        <Calendar size={15} />
+                                        <span>
+                                            <strong>Event Date:</strong>{" "}
+                                            {eventDate
+                                                ? eventDate.toLocaleString()
+                                                : "Not available"}
+                                        </span>
                                     </p>
                                     <p>
-                                        <strong>Booked On:</strong>{" "}
+                                        <strong>Booking Date:</strong>{" "}
                                         {new Date(
                                             booking.bookingDate ||
                                                 booking.createdAt
                                         ).toLocaleString()}
                                     </p>
-                                    <p>
-                                        <strong>Tickets:</strong>{" "}
-                                        {booking.tickets}
+                                    <p className="detail-icon-row">
+                                        <Ticket size={15} />
+                                        <span>
+                                            <strong>Number of Tickets:</strong>{" "}
+                                            {booking.tickets}
+                                        </span>
                                     </p>
                                     <p>
                                         <strong>Ticket Price:</strong> ₹
                                         {booking.ticketPrice}
                                     </p>
-                                    <p>
-                                        <strong>Total Price:</strong> ₹
-                                        {booking.totalPrice}
+                                    <p className="event-price-tag">
+                                        Total Amount: ₹{booking.totalPrice}
                                     </p>
                                 </div>
 
-                                {booking.status === "confirmed" &&
-                                    booking.event &&
-                                    !isPastEvent && (
-                                        <div className="card-actions">
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    handleCancel(booking._id)
-                                                }
-                                                disabled={
-                                                    cancellingId === booking._id
-                                                }
-                                                className="btn btn-danger"
-                                            >
-                                                {cancellingId === booking._id
-                                                    ? "Cancelling..."
-                                                    : "Cancel Booking"}
-                                            </button>
-                                        </div>
-                                    )}
+                                {canCancel && (
+                                    <div className="card-actions">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setBookingToCancel(booking)
+                                            }
+                                            disabled={
+                                                cancellingId === booking._id
+                                            }
+                                            className="btn btn-danger"
+                                        >
+                                            {cancellingId === booking._id
+                                                ? "Cancelling..."
+                                                : "Cancel Booking"}
+                                        </button>
+                                    </div>
+                                )}
                             </article>
                         );
                     })}
                 </div>
             )}
+
+            <ConfirmDialog
+                isOpen={Boolean(bookingToCancel)}
+                title="Cancel Booking"
+                message={
+                    bookingToCancel
+                        ? `Are you sure you want to cancel your booking for "${
+                              bookingToCancel.event?.name || "this event"
+                          }" (${bookingToCancel.tickets} ${
+                              bookingToCancel.tickets === 1
+                                  ? "ticket"
+                                  : "tickets"
+                          })? Cancelled tickets will be returned to available seats.`
+                        : ""
+                }
+                confirmLabel="Yes, Cancel Booking"
+                cancelLabel="Keep Booking"
+                variant="danger"
+                isProcessing={Boolean(cancellingId)}
+                onConfirm={handleConfirmCancel}
+                onCancel={() => {
+                    if (!cancellingId) {
+                        setBookingToCancel(null);
+                    }
+                }}
+            />
         </main>
     );
 }

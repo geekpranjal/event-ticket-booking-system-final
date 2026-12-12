@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 
@@ -9,9 +8,23 @@ const bookingRoutes = require("./routes/bookingRoutes");
 
 const app = express();
 
-// Allow requests from React frontend
+// Allow requests from React frontend (localhost, 127.0.0.1, or configured FRONTEND_URL)
+const allowedOrigins = new Set([
+    "http://localhost:5173",
+    "http://127.0.0.1:5173"
+]);
+
+if (process.env.FRONTEND_URL) {
+    allowedOrigins.add(process.env.FRONTEND_URL);
+}
+
 app.use(cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.has(origin)) {
+            return callback(null, true);
+        }
+        return callback(new Error("Not allowed by CORS"));
+    },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization"]
 }));

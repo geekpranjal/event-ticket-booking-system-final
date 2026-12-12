@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./context/useAuth";
 
 import Navbar from "./components/Navbar";
+import ToastContainer from "./components/ToastContainer";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Events from "./pages/Events";
@@ -32,6 +33,7 @@ function App() {
     return (
         <>
             <Navbar />
+            <ToastContainer />
             <Routes>
                 <Route path="/" element={<Navigate to="/events" replace />} />
 

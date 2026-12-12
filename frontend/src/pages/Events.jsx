@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
+import { Calendar, MapPin, Users } from "lucide-react";
 import API from "../services/api";
+import LoadingSkeleton from "../components/LoadingSkeleton";
+import EventBanner from "../components/EventBanner";
+import EventDetailsModal from "../components/EventDetailsModal";
+import { useToast } from "../context/useToast";
+import { getEventStatus } from "../utils/eventHelpers";
+
+const PAGE_SIZE = 6;
 
 const INITIAL_FILTERS = {
     name: "",
@@ -9,6 +17,21 @@ const INITIAL_FILTERS = {
     endDate: "",
     minPrice: "",
     maxPrice: ""
+};
+
+const SORT_OPTIONS = {
+    "date:asc": { sortBy: "date", order: "asc", label: "Date: Soonest First" },
+    "date:desc": { sortBy: "date", order: "desc", label: "Date: Latest First" },
+    "ticketPrice:asc": {
+        sortBy: "ticketPrice",
+        order: "asc",
+        label: "Price: Low to High"
+    },
+    "ticketPrice:desc": {
+        sortBy: "ticketPrice",
+        order: "desc",
+        label: "Price: High to Low"
+    }
 };
 
 const buildSearchParams = (filters) => {
@@ -24,48 +47,95 @@ const buildSearchParams = (filters) => {
     return params;
 };
 
+const getApiErrorMessage = (err, fallback) => {
+    if (err.response?.data?.message) {
+        return err.response.data.message;
+    }
+    if (!err.response) {
+        return "Unable to reach the backend server. Please ensure the backend is running on port 5000 and try again.";
+    }
+    return fallback;
+};
+
 function Events() {
+    const { showToast } = useToast();
+
     const [events, setEvents] = useState([]);
+    const [totalCount, setTotalCount] = useState(0);
+    const [page, setPage] = useState(1);
+    const [hasMore, setHasMore] = useState(false);
+
     const [loading, setLoading] = useState(true);
     const [searching, setSearching] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState("");
     const [filterError, setFilterError] = useState("");
+
     const [quantities, setQuantities] = useState({});
     const [bookingEvent, setBookingEvent] = useState(null);
+    const [selectedEvent, setSelectedEvent] = useState(null);
     const [message, setMessage] = useState("");
     const [messageType, setMessageType] = useState("info");
+
     const [filters, setFilters] = useState(INITIAL_FILTERS);
     const [appliedFilters, setAppliedFilters] = useState(INITIAL_FILTERS);
+    const [sortKey, setSortKey] = useState("date:asc");
 
     const hasActiveFilters =
         Object.keys(buildSearchParams(appliedFilters)).length > 0;
 
-    const loadEvents = useCallback(async (activeFilters) => {
-        const params = buildSearchParams(activeFilters);
-        const hasParams = Object.keys(params).length > 0;
+    const fetchEventPage = useCallback(
+        async (activeFilters, activeSortKey, targetPage = 1, customLimit = PAGE_SIZE) => {
+            const filterParams = buildSearchParams(activeFilters);
+            const hasFilterParams = Object.keys(filterParams).length > 0;
+            const sortConfig = SORT_OPTIONS[activeSortKey] || SORT_OPTIONS["date:asc"];
 
-        const response = hasParams
-            ? await API.get("/events/search", { params })
-            : await API.get("/events");
+            const params = {
+                ...filterParams,
+                sortBy: sortConfig.sortBy,
+                order: sortConfig.order,
+                page: targetPage,
+                limit: customLimit
+            };
 
-        return response.data.events || response.data || [];
-    }, []);
+            const endpoint = hasFilterParams ? "/events/search" : "/events";
+            const response = await API.get(endpoint, { params });
+
+            const list = response.data.events || response.data || [];
+            const total =
+                typeof response.data.totalCount === "number"
+                    ? response.data.totalCount
+                    : list.length;
+
+            return {
+                events: list,
+                totalCount: total,
+                hasMore: Boolean(response.data.hasMore)
+            };
+        },
+        []
+    );
 
     useEffect(() => {
         let isMounted = true;
 
-        loadEvents(INITIAL_FILTERS)
-            .then((data) => {
+        fetchEventPage(INITIAL_FILTERS, "date:asc", 1)
+            .then((result) => {
                 if (isMounted) {
-                    setEvents(data);
+                    setEvents(result.events);
+                    setTotalCount(result.totalCount);
+                    setHasMore(result.hasMore);
+                    setPage(1);
                     setError("");
                 }
             })
             .catch((err) => {
                 if (isMounted) {
                     setError(
-                        err.response?.data?.message ||
+                        getApiErrorMessage(
+                            err,
                             "Unable to load events. Please try again."
+                        )
                     );
                 }
             })
@@ -78,7 +148,28 @@ function Events() {
         return () => {
             isMounted = false;
         };
-    }, [loadEvents]);
+    }, [fetchEventPage]);
+
+    const handleRetry = async () => {
+        setLoading(true);
+        setError("");
+        try {
+            const result = await fetchEventPage(appliedFilters, sortKey, 1);
+            setEvents(result.events);
+            setTotalCount(result.totalCount);
+            setHasMore(result.hasMore);
+            setPage(1);
+        } catch (err) {
+            const msg = getApiErrorMessage(
+                err,
+                "Unable to load events. Please try again."
+            );
+            setError(msg);
+            showToast(msg, "error");
+        } finally {
+            setLoading(false);
+        }
+    };
 
     const handleFilterChange = (e) => {
         const { name, value } = e.target;
@@ -114,14 +205,43 @@ function Events() {
         setSearching(true);
         try {
             const nextFilters = { ...filters };
-            const data = await loadEvents(nextFilters);
-            setEvents(data);
+            const result = await fetchEventPage(nextFilters, sortKey, 1);
+            setEvents(result.events);
+            setTotalCount(result.totalCount);
+            setHasMore(result.hasMore);
+            setPage(1);
             setAppliedFilters(nextFilters);
         } catch (err) {
-            setError(
-                err.response?.data?.message ||
-                    "Unable to search events. Please try again."
+            const msg = getApiErrorMessage(
+                err,
+                "Unable to search events. Please try again."
             );
+            setError(msg);
+            showToast(msg, "error");
+        } finally {
+            setSearching(false);
+        }
+    };
+
+    const handleSortChange = async (e) => {
+        const nextSortKey = e.target.value;
+        setSortKey(nextSortKey);
+        setError("");
+        setSearching(true);
+
+        try {
+            const result = await fetchEventPage(appliedFilters, nextSortKey, 1);
+            setEvents(result.events);
+            setTotalCount(result.totalCount);
+            setHasMore(result.hasMore);
+            setPage(1);
+        } catch (err) {
+            const msg = getApiErrorMessage(
+                err,
+                "Unable to sort events. Please try again."
+            );
+            setError(msg);
+            showToast(msg, "error");
         } finally {
             setSearching(false);
         }
@@ -130,24 +250,53 @@ function Events() {
     const handleResetFilters = async () => {
         setFilters(INITIAL_FILTERS);
         setAppliedFilters(INITIAL_FILTERS);
+        setSortKey("date:asc");
         setFilterError("");
         setError("");
         setSearching(true);
 
         try {
-            const data = await loadEvents(INITIAL_FILTERS);
-            setEvents(data);
+            const result = await fetchEventPage(INITIAL_FILTERS, "date:asc", 1);
+            setEvents(result.events);
+            setTotalCount(result.totalCount);
+            setHasMore(result.hasMore);
+            setPage(1);
+            showToast("Filters cleared.", "info");
         } catch (err) {
-            setError(
-                err.response?.data?.message ||
-                    "Unable to load events. Please try again."
+            const msg = getApiErrorMessage(
+                err,
+                "Unable to load events. Please try again."
             );
+            setError(msg);
+            showToast(msg, "error");
         } finally {
             setSearching(false);
         }
     };
 
-    // Handle ticket quantity changes
+    const handleLoadMore = async () => {
+        const nextPage = page + 1;
+        setLoadingMore(true);
+        setError("");
+
+        try {
+            const result = await fetchEventPage(appliedFilters, sortKey, nextPage);
+            setEvents((prev) => [...prev, ...result.events]);
+            setTotalCount(result.totalCount);
+            setHasMore(result.hasMore);
+            setPage(nextPage);
+        } catch (err) {
+            const msg = getApiErrorMessage(
+                err,
+                "Unable to load more events. Please try again."
+            );
+            setError(msg);
+            showToast(msg, "error");
+        } finally {
+            setLoadingMore(false);
+        }
+    };
+
     const handleQuantityChange = (eventId, value) => {
         setQuantities((previous) => ({
             ...previous,
@@ -155,56 +304,94 @@ function Events() {
         }));
     };
 
-    // Book tickets
-    const handleBooking = async (event) => {
+    const handleBooking = async (event, overrideTickets = null, onSuccessClose = null) => {
+        if (bookingEvent) {
+            return;
+        }
+
         setMessage("");
         setBookingEvent(event._id);
 
-        const tickets = Number(quantities[event._id] ?? 1);
+        const rawQty =
+            overrideTickets !== null
+                ? overrideTickets
+                : quantities[event._id] ?? 1;
+        const tickets = Number(rawQty);
 
         if (!Number.isInteger(tickets) || tickets < 1) {
+            const msg = "Please enter a valid ticket quantity.";
             setMessageType("error");
-            setMessage("Please enter a valid ticket quantity.");
+            setMessage(msg);
+            showToast(msg, "error");
+            setBookingEvent(null);
+            return;
+        }
+
+        if (new Date(event.date) <= new Date()) {
+            const msg = "Cannot book tickets for an event that has already started.";
+            setMessageType("error");
+            setMessage(msg);
+            showToast(msg, "error");
             setBookingEvent(null);
             return;
         }
 
         if (tickets > event.seatsAvailable) {
+            const msg = "You cannot book more tickets than available seats.";
             setMessageType("error");
-            setMessage("You cannot book more tickets than available seats.");
+            setMessage(msg);
+            showToast(msg, "error");
             setBookingEvent(null);
             return;
         }
 
         if (!localStorage.getItem("token")) {
+            const msg = "Please log in before booking tickets.";
             setMessageType("error");
-            setMessage("Please log in before booking tickets.");
+            setMessage(msg);
+            showToast(msg, "error");
             setBookingEvent(null);
             return;
         }
 
         try {
-            const response = await API.post("/bookings", {
-                eventId: event._id,
+            const response = await API.post(`/events/${event._id}/book`, {
                 tickets
             });
 
+            const successMsg =
+                response.data.message || "Booking created successfully!";
             setMessageType("success");
-            setMessage(response.data.message || "Booking successful!");
+            setMessage(successMsg);
+            showToast(successMsg, "success");
 
             setQuantities((previous) => ({
                 ...previous,
                 [event._id]: 1
             }));
 
-            const refreshed = await loadEvents(appliedFilters);
-            setEvents(refreshed);
-        } catch (err) {
-            setMessageType("error");
-            setMessage(
-                err.response?.data?.message ||
-                    "Booking failed. Please try again."
+            const refreshedLimit = Math.max(PAGE_SIZE, page * PAGE_SIZE);
+            const result = await fetchEventPage(
+                appliedFilters,
+                sortKey,
+                1,
+                refreshedLimit
             );
+            setEvents(result.events);
+            setTotalCount(result.totalCount);
+            setHasMore(result.hasMore);
+
+            if (onSuccessClose) {
+                onSuccessClose();
+            }
+        } catch (err) {
+            const msg = getApiErrorMessage(
+                err,
+                "Booking failed. Please try again."
+            );
+            setMessageType("error");
+            setMessage(msg);
+            showToast(msg, "error");
         } finally {
             setBookingEvent(null);
         }
@@ -213,10 +400,15 @@ function Events() {
     if (loading) {
         return (
             <main className="page-container">
-                <h1>Upcoming Events</h1>
-                <div className="state-card">
-                    <p>Loading events...</p>
+                <div className="page-header">
+                    <div>
+                        <h1>Upcoming Events</h1>
+                        <p className="page-subtitle">
+                            Loading upcoming events and seat availability...
+                        </p>
+                    </div>
                 </div>
+                <LoadingSkeleton count={6} />
             </main>
         );
     }
@@ -355,11 +547,29 @@ function Events() {
                 </form>
             </section>
 
-            {error && (
-                <div className="alert alert-error" role="alert">
-                    {error}
+            <div className="results-toolbar">
+                <p className="results-count" role="status">
+                    Showing <strong>{events.length}</strong> of{" "}
+                    <strong>{totalCount}</strong> matching{" "}
+                    {totalCount === 1 ? "event" : "events"}
+                </p>
+
+                <div className="sort-control">
+                    <label htmlFor="sort-events">Sort by:</label>
+                    <select
+                        id="sort-events"
+                        value={sortKey}
+                        onChange={handleSortChange}
+                        disabled={searching}
+                    >
+                        {Object.entries(SORT_OPTIONS).map(([key, opt]) => (
+                            <option key={key} value={key}>
+                                {opt.label}
+                            </option>
+                        ))}
+                    </select>
                 </div>
-            )}
+            </div>
 
             {message && (
                 <div
@@ -374,7 +584,20 @@ function Events() {
                 </div>
             )}
 
-            {events.length === 0 ? (
+            {error ? (
+                <div className="state-card error-card" role="alert">
+                    <p>{error}</p>
+                    <button
+                        type="button"
+                        onClick={handleRetry}
+                        className="btn btn-primary"
+                    >
+                        Retry
+                    </button>
+                </div>
+            ) : searching ? (
+                <LoadingSkeleton count={3} />
+            ) : events.length === 0 ? (
                 <div className="state-card">
                     <p>
                         {hasActiveFilters
@@ -392,96 +615,171 @@ function Events() {
                     )}
                 </div>
             ) : (
-                <div className="cards-grid">
-                    {events.map((event) => {
-                        const qty = Number(quantities[event._id] ?? 1);
-                        const isPastEvent = new Date(event.date) <= new Date();
+                <>
+                    <div className="cards-grid">
+                        {events.map((event) => {
+                            const qty = Number(quantities[event._id] ?? 1);
+                            const status = getEventStatus(event);
+                            const isDisabled =
+                                status.isSoldOut ||
+                                status.isPastEvent ||
+                                bookingEvent === event._id;
 
-                        return (
-                            <article key={event._id} className="card">
-                                <div className="card-header">
-                                    <h2>{event.name}</h2>
-                                    <span className="category-pill">
-                                        {event.category}
-                                    </span>
-                                </div>
+                            return (
+                                <article
+                                    key={event._id}
+                                    className="card event-card event-card-visual"
+                                >
+                                    <EventBanner
+                                        event={event}
+                                        status={status}
+                                        variant="card"
+                                    />
 
-                                <div className="card-details">
-                                    <p>
-                                        <strong>Venue:</strong> {event.venue}
-                                    </p>
-                                    <p>
-                                        <strong>Date:</strong>{" "}
-                                        {new Date(event.date).toLocaleString()}
-                                    </p>
-                                    <p>
-                                        <strong>Ticket Price:</strong> ₹
-                                        {event.ticketPrice}
-                                    </p>
-                                    <p>
-                                        <strong>Available Seats:</strong>{" "}
-                                        {event.seatsAvailable}
-                                    </p>
-                                </div>
+                                    <div className="event-card-body">
+                                        <div className="card-header">
+                                            <h2>{event.name}</h2>
+                                            <span className="category-pill">
+                                                {event.category}
+                                            </span>
+                                        </div>
 
-                                <div className="booking-controls">
-                                    <div className="qty-row">
-                                        <label htmlFor={`tickets-${event._id}`}>
-                                            Tickets:
-                                        </label>
-                                        <input
-                                            id={`tickets-${event._id}`}
-                                            type="number"
-                                            min="1"
-                                            max={Math.max(
-                                                1,
-                                                event.seatsAvailable
-                                            )}
-                                            value={quantities[event._id] ?? 1}
-                                            onChange={(e) =>
-                                                handleQuantityChange(
-                                                    event._id,
-                                                    e.target.value
-                                                )
-                                            }
-                                            disabled={
-                                                event.seatsAvailable === 0 ||
-                                                isPastEvent ||
-                                                bookingEvent === event._id
-                                            }
-                                            className="qty-input"
-                                        />
+                                        {event.description && (
+                                            <p className="event-description">
+                                                {event.description}
+                                            </p>
+                                        )}
+
+                                        <div className="card-details">
+                                            <p className="detail-icon-row">
+                                                <MapPin size={15} />
+                                                <span>
+                                                    <strong>Venue:</strong>{" "}
+                                                    {event.venue}
+                                                </span>
+                                            </p>
+                                            <p className="detail-icon-row">
+                                                <Calendar size={15} />
+                                                <span>
+                                                    <strong>Date:</strong>{" "}
+                                                    {new Date(
+                                                        event.date
+                                                    ).toLocaleString()}
+                                                </span>
+                                            </p>
+                                            <p className="detail-icon-row">
+                                                <Users size={15} />
+                                                <span>
+                                                    <strong>
+                                                        Available Seats:
+                                                    </strong>{" "}
+                                                    {event.seatsAvailable}
+                                                </span>
+                                            </p>
+                                            <p className="event-price-tag">
+                                                Ticket Price: ₹
+                                                {event.ticketPrice}
+                                            </p>
+                                        </div>
+
+                                        <div className="booking-controls">
+                                            <div className="qty-row">
+                                                <label
+                                                    htmlFor={`tickets-${event._id}`}
+                                                >
+                                                    Tickets:
+                                                </label>
+                                                <input
+                                                    id={`tickets-${event._id}`}
+                                                    type="number"
+                                                    min="1"
+                                                    max={Math.max(
+                                                        1,
+                                                        event.seatsAvailable
+                                                    )}
+                                                    value={
+                                                        quantities[event._id] ??
+                                                        1
+                                                    }
+                                                    onChange={(e) =>
+                                                        handleQuantityChange(
+                                                            event._id,
+                                                            e.target.value
+                                                        )
+                                                    }
+                                                    disabled={isDisabled}
+                                                    className="qty-input"
+                                                />
+                                                <span className="total-price">
+                                                    Total: ₹
+                                                    {event.ticketPrice *
+                                                        (Number.isNaN(qty)
+                                                            ? 0
+                                                            : qty)}
+                                                </span>
+                                            </div>
+
+                                            <div className="event-actions-row">
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setSelectedEvent(event)
+                                                    }
+                                                    className="btn btn-outline"
+                                                >
+                                                    View Details
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        handleBooking(event)
+                                                    }
+                                                    disabled={isDisabled}
+                                                    className="btn btn-primary"
+                                                >
+                                                    {status.isPastEvent
+                                                        ? "Event Started"
+                                                        : status.isSoldOut
+                                                        ? "Sold Out"
+                                                        : bookingEvent ===
+                                                          event._id
+                                                        ? "Booking..."
+                                                        : "Book Tickets"}
+                                                </button>
+                                            </div>
+                                        </div>
                                     </div>
+                                </article>
+                            );
+                        })}
+                    </div>
 
-                                    <p className="total-price">
-                                        Total: ₹
-                                        {event.ticketPrice *
-                                            (Number.isNaN(qty) ? 0 : qty)}
-                                    </p>
+                    {hasMore && (
+                        <div className="load-more-container">
+                            <button
+                                type="button"
+                                onClick={handleLoadMore}
+                                disabled={loadingMore}
+                                className="btn btn-outline"
+                            >
+                                {loadingMore
+                                    ? "Loading more..."
+                                    : "Load More Events"}
+                            </button>
+                        </div>
+                    )}
+                </>
+            )}
 
-                                    <button
-                                        type="button"
-                                        onClick={() => handleBooking(event)}
-                                        disabled={
-                                            event.seatsAvailable === 0 ||
-                                            isPastEvent ||
-                                            bookingEvent === event._id
-                                        }
-                                        className="btn btn-primary"
-                                    >
-                                        {isPastEvent
-                                            ? "Event Started"
-                                            : event.seatsAvailable === 0
-                                            ? "Sold Out"
-                                            : bookingEvent === event._id
-                                            ? "Booking..."
-                                            : "Book Tickets"}
-                                    </button>
-                                </div>
-                            </article>
-                        );
-                    })}
-                </div>
+            {selectedEvent && (
+                <EventDetailsModal
+                    key={selectedEvent._id}
+                    event={selectedEvent}
+                    initialQuantity={quantities[selectedEvent._id] ?? 1}
+                    isSubmitting={bookingEvent === selectedEvent._id}
+                    onClose={() => setSelectedEvent(null)}
+                    onConfirmBooking={handleBooking}
+                />
             )}
         </main>
     );
