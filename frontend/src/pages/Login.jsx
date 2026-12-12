@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, TicketCheck } from "lucide-react";
 import { useAuth } from "../context/useAuth";
@@ -43,6 +43,7 @@ function Login() {
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
+    const loginInProgressRef = useRef(false);
 
     if (isAuthenticated) {
         return (
@@ -67,6 +68,10 @@ function Login() {
     const handleSubmit = async (event) => {
         event.preventDefault();
 
+        if (loginInProgressRef.current) {
+            return;
+        }
+
         const trimmedEmail = formData.email.trim();
         if (!trimmedEmail || !formData.password) {
             setError("Please enter both email and password.");
@@ -74,6 +79,7 @@ function Login() {
         }
 
         setError("");
+        loginInProgressRef.current = true;
         setLoading(true);
 
         try {
@@ -96,6 +102,7 @@ function Login() {
             setError(msg);
             showToast(msg, "error");
         } finally {
+            loginInProgressRef.current = false;
             setLoading(false);
         }
     };

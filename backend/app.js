@@ -37,6 +37,39 @@ app.use(cors({
 // Middleware
 app.use(express.json());
 
+// Keep login requests observable and hold them until the one startup MongoDB
+// connection is ready. The promise is set by server.js and is absent in tests.
+app.use("/api/auth", (req, res, next) => {
+    if (req.method !== "POST" || req.path !== "/login") {
+        return next();
+    }
+
+    const startedAt = Date.now();
+    console.info(JSON.stringify({ event: "auth.login.received" }));
+    res.once("finish", () => {
+        console.info(JSON.stringify({
+            event: "auth.login.completed",
+            statusCode: res.statusCode,
+            durationMs: Date.now() - startedAt
+        }));
+    });
+
+    const dbReady = app.locals.dbReady;
+    if (!dbReady) {
+        return next();
+    }
+
+    return dbReady.then(() => next()).catch(() => {
+        if (!res.headersSent) {
+            return res.status(503).json({
+                success: false,
+                message: "The database is temporarily unavailable. Please try again shortly."
+            });
+        }
+        return undefined;
+    });
+});
+
 // Root route
 app.get("/", (req, res) => {
     res.send("Event Ticket Booking System Backend is Running!");

@@ -8,19 +8,20 @@ const app = require("./app");
 // Define port
 const PORT = process.env.PORT || 5000;
 
-// Start the server after connecting to MongoDB
-const startServer = async () => {
-    try {
-        await connectDB();
+// Start accepting HTTP requests immediately. Auth requests wait on this one
+// startup connection promise while Render and MongoDB finish warming up.
+app.locals.dbReady = connectDB();
 
-        app.listen(PORT, () => {
-            console.log(`Server is running on http://localhost:${PORT}`);
-        });
+const server = app.listen(PORT, () => {
+    console.info(JSON.stringify({ event: "server.listening", port: PORT }));
+});
 
-    } catch (error) {
-        console.error("Failed to start server:", error.message);
-        process.exit(1);
-    }
-};
+app.locals.dbReady.catch((error) => {
+    console.error(JSON.stringify({
+        event: "server.startup.database_failed",
+        errorName: error.name || "Error",
+        errorCode: error.code || null
+    }));
 
-startServer();
+    server.close(() => process.exit(1));
+});

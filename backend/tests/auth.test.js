@@ -60,6 +60,56 @@ afterAll(async () => {
     }
 });
 
+describe("Login database startup readiness", () => {
+    afterEach(() => {
+        delete app.locals.dbReady;
+    });
+
+    test("waits for the startup database connection before authenticating", async () => {
+        const hashedPassword = await bcrypt.hash("Startup123", 10);
+        await User.create({
+            name: "Startup User",
+            email: "startup@example.com",
+            password: hashedPassword
+        });
+
+        let resolveDatabase;
+        app.locals.dbReady = new Promise((resolve) => {
+            resolveDatabase = resolve;
+        });
+
+        const responsePromise = request(app)
+            .post("/api/auth/login")
+            .send({ email: "startup@example.com", password: "Startup123" });
+
+        const settledBeforeDatabaseReady = await Promise.race([
+            responsePromise.then(() => true),
+            new Promise((resolve) => setTimeout(() => resolve(false), 20))
+        ]);
+
+        expect(settledBeforeDatabaseReady).toBe(false);
+        resolveDatabase();
+
+        const response = await responsePromise;
+        expect(response.statusCode).toBe(200);
+        expect(response.body.token).toBeTruthy();
+        expect(response.body.user.email).toBe("startup@example.com");
+    });
+
+    test("returns a retryable response when database startup fails", async () => {
+        app.locals.dbReady = Promise.resolve().then(() => {
+            throw new Error("database unavailable");
+        });
+
+        const response = await request(app)
+            .post("/api/auth/login")
+            .send({ email: "startup@example.com", password: "Startup123" });
+
+        expect(response.statusCode).toBe(503);
+        expect(response.body.success).toBe(false);
+        expect(response.body.message).toMatch(/database is temporarily unavailable/i);
+    });
+});
 
 // ========================================
 // USER REGISTRATION TESTS

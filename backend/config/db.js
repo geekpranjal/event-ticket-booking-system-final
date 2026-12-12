@@ -13,10 +13,18 @@ const connectDB = async () => {
 
         const conn = await mongoose.connect(mongoURI);
 
-        console.log(`MongoDB Connected: ${conn.connection.host}`);
+        console.info(JSON.stringify({
+            event: "mongodb.connected",
+            host: conn.connection.host
+        }));
+        return conn;
     } catch (error) {
-        console.error("MongoDB connection failed:", error.message);
-        process.exit(1);
+        console.error(JSON.stringify({
+            event: "mongodb.connection_failed",
+            errorName: error.name || "Error",
+            errorCode: error.code || null
+        }));
+        throw error;
     }
 };
 

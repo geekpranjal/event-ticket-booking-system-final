@@ -1,11 +1,14 @@
 import axios from "axios";
 
-const productionApiUrl = "https://event-ticket-booking-system-final.onrender.com/api";
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
-const defaultApiUrl = import.meta.env.DEV ? "/api" : productionApiUrl;
+const apiBaseUrl = configuredApiUrl
+    ? configuredApiUrl.replace(/\/+$/, "")
+    : import.meta.env.DEV
+      ? "/api"
+      : undefined;
 
 const API = axios.create({
-    baseURL: (configuredApiUrl || defaultApiUrl).replace(/\/+$/, ""),
+    baseURL: apiBaseUrl,
     headers: {
         "Content-Type": "application/json"
     }

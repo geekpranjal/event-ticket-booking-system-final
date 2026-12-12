@@ -90,11 +90,22 @@ const registerUser = async (req, res) => {
 
 // Login an existing user
 const loginUser = async (req, res) => {
+    const startedAt = Date.now();
+    const logResult = (result, statusCode) => {
+        console.info(JSON.stringify({
+            event: "auth.login.result",
+            result,
+            statusCode,
+            durationMs: Date.now() - startedAt
+        }));
+    };
+
     try {
         const { email, password } = req.body;
 
         // Validate required fields
         if (!email || !password) {
+            logResult("invalid_request", 400);
             return res.status(400).json({
                 success: false,
                 message: "Please provide email and password"
@@ -110,6 +121,7 @@ const loginUser = async (req, res) => {
         });
 
         if (!user) {
+            logResult("invalid_credentials", 401);
             return res.status(401).json({
                 success: false,
                 message: "Invalid email or password"
@@ -123,6 +135,7 @@ const loginUser = async (req, res) => {
         );
 
         if (!isPasswordCorrect) {
+            logResult("invalid_credentials", 401);
             return res.status(401).json({
                 success: false,
                 message: "Invalid email or password"
@@ -141,6 +154,8 @@ const loginUser = async (req, res) => {
             }
         );
 
+        logResult("success", 200);
+
         return res.status(200).json({
             success: true,
             message: "Login successful",
@@ -154,12 +169,16 @@ const loginUser = async (req, res) => {
         });
 
     } catch (error) {
-        console.error("LOGIN ERROR:", error);
+        console.error(JSON.stringify({
+            event: "auth.login.error",
+            errorName: error.name || "Error",
+            errorCode: error.code || null,
+            durationMs: Date.now() - startedAt
+        }));
 
         return res.status(500).json({
             success: false,
-            message: "Login failed",
-            error: error.message
+            message: "Login failed. Please try again."
         });
     }
 };
