@@ -8,14 +8,19 @@ const bookingRoutes = require("./routes/bookingRoutes");
 
 const app = express();
 
-// Allow requests from React frontend (localhost, 127.0.0.1, or configured FRONTEND_URL)
+// Allow local development and the deployed frontend. FRONTEND_URL may contain
+// additional comma-separated origins for preview deployments.
 const allowedOrigins = new Set([
     "http://localhost:5173",
-    "http://127.0.0.1:5173"
+    "http://127.0.0.1:5173",
+    "https://event-ticket-booking-system-final.vercel.app"
 ]);
 
 if (process.env.FRONTEND_URL) {
-    allowedOrigins.add(process.env.FRONTEND_URL);
+    process.env.FRONTEND_URL.split(",")
+        .map((origin) => origin.trim().replace(/\/+$/, ""))
+        .filter(Boolean)
+        .forEach((origin) => allowedOrigins.add(origin));
 }
 
 app.use(cors({

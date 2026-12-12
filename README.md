@@ -107,11 +107,13 @@ cd frontend
 npm install
 ```
 
-Optionally configure `VITE_API_URL` in `frontend/.env` (defaults to `http://localhost:5000/api`):
+The frontend uses the Vite `/api` proxy in development, which forwards requests to `http://localhost:5000`. For production, it defaults to the deployed Render API. Set `VITE_API_URL` only when using a different backend:
 
 ```env
-VITE_API_URL=http://localhost:5000/api
+VITE_API_URL=https://event-ticket-booking-system-final.onrender.com/api
 ```
+
+For the Render service, configure `MONGO_URI`, `JWT_SECRET`, and `FRONTEND_URL` in the Render environment settings. Set `FRONTEND_URL` to `https://event-ticket-booking-system-final.vercel.app`; comma-separated additional origins are supported for Vercel preview deployments. Render provides `PORT` automatically. Never commit real credentials.
 
 Start the frontend development server:
 
