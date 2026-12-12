@@ -4,6 +4,32 @@ import { Eye, EyeOff, TicketCheck } from "lucide-react";
 import { useAuth } from "../context/useAuth";
 import { useToast } from "../context/useToast";
 
+const getLoginErrorMessage = (error) => {
+    const status = error.response?.status;
+
+    if (status === 401) {
+        return "Email or password is incorrect. Please try again.";
+    }
+
+    if (status >= 500) {
+        return "The login service is temporarily unavailable. Please try again shortly.";
+    }
+
+    if (status) {
+        return error.response?.data?.message || "Login failed. Please check your details and try again.";
+    }
+
+    if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
+        return "The login request timed out. Please try again when the server is ready.";
+    }
+
+    if (error.request) {
+        return "Unable to connect to the login service. Check your connection and try again.";
+    }
+
+    return error.message || "Login failed. Please try again.";
+};
+
 function Login() {
     const navigate = useNavigate();
     const { isAuthenticated, user, login } = useAuth();
@@ -66,11 +92,7 @@ function Login() {
                 { replace: true }
             );
         } catch (err) {
-            const msg =
-                err.response?.data?.message ||
-                (!err.response
-                    ? "Unable to reach the backend server. Please try again."
-                    : "Login failed. Please try again.");
+            const msg = getLoginErrorMessage(err);
             setError(msg);
             showToast(msg, "error");
         } finally {

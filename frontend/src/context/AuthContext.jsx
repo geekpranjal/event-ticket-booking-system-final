@@ -45,7 +45,11 @@ export const AuthProvider = ({ children }) => {
 
     // Login an existing user
     const login = async (credentials) => {
-        const response = await API.post("/auth/login", credentials);
+        const response = await API.post("/auth/login", credentials, {
+            // Render may need time to wake a sleeping instance; still ensure
+            // a stalled request eventually rejects so the UI can recover.
+            timeout: 60000
+        });
 
         const { token: userToken, user: userData } = response.data;
 
