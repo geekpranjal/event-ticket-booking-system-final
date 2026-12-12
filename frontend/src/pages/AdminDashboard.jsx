@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { CalendarDays, Tags, Ticket } from "lucide-react";
 import API from "../services/api";
 
 const INITIAL_EVENT_FORM = {
@@ -287,16 +288,38 @@ function AdminDashboard() {
         }
     };
 
+    const availableSeats = events.reduce(
+        (total, event) => total + (Number(event.seatsAvailable) || 0),
+        0
+    );
+    const categoryCount = new Set(events.map((event) => event.category).filter(Boolean)).size;
+
     return (
         <main className="page-container">
             <div className="page-header">
                 <div>
+                    <span className="eyebrow">EVENTORA MANAGEMENT</span>
                     <h1>Admin Dashboard</h1>
                     <p className="page-subtitle">
                         Create events, update event details, add seats, and manage upcoming listings.
                     </p>
                 </div>
             </div>
+
+            <section className="admin-stats" aria-label="Event inventory summary">
+                <article className="admin-stat-card">
+                    <span className="admin-stat-icon"><CalendarDays size={18} /></span>
+                    <span className="admin-stat-copy"><small>Upcoming events</small><strong>{events.length}</strong></span>
+                </article>
+                <article className="admin-stat-card stat-violet">
+                    <span className="admin-stat-icon"><Ticket size={18} /></span>
+                    <span className="admin-stat-copy"><small>Available seats</small><strong>{availableSeats.toLocaleString()}</strong></span>
+                </article>
+                <article className="admin-stat-card stat-teal">
+                    <span className="admin-stat-icon"><Tags size={18} /></span>
+                    <span className="admin-stat-copy"><small>Active categories</small><strong>{categoryCount}</strong></span>
+                </article>
+            </section>
 
             {feedback.text && (
                 <div

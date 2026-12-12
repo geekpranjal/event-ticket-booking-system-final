@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, TicketCheck } from "lucide-react";
 import { useAuth } from "../context/useAuth";
 import { useToast } from "../context/useToast";
 
@@ -81,8 +81,12 @@ function Login() {
     return (
         <div className="auth-container">
             <div className="auth-card">
+                <div className="auth-brand" aria-label="EVENTORA">
+                    <span className="brand-mark"><TicketCheck size={21} strokeWidth={2.2} /></span>
+                    <span>EVENTORA</span>
+                </div>
                 <h1>Welcome Back</h1>
-                <p>Login to your Event Ticket Booking account</p>
+                <p>Sign in to pick up where your next experience begins.</p>
 
                 {error && (
                     <div className="error-message" role="alert">

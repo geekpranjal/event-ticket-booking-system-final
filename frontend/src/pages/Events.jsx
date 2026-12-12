@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Calendar, MapPin, Users } from "lucide-react";
+import { ArrowDown, ArrowRight, Calendar, Compass, MapPin, Search, Sparkles, Users } from "lucide-react";
 import API from "../services/api";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import EventBanner from "../components/EventBanner";
@@ -83,6 +83,8 @@ function Events() {
 
     const hasActiveFilters =
         Object.keys(buildSearchParams(appliedFilters)).length > 0;
+    const categories = [...new Set(events.map((event) => event.category).filter(Boolean))];
+    const featuredEvent = events.find((event) => event.imageUrl) || events[0];
 
     const fetchEventPage = useCallback(
         async (activeFilters, activeSortKey, targetPage = 1, customLimit = PAGE_SIZE) => {
@@ -216,6 +218,30 @@ function Events() {
                 err,
                 "Unable to search events. Please try again."
             );
+            setError(msg);
+            showToast(msg, "error");
+        } finally {
+            setSearching(false);
+        }
+    };
+
+    const handleCategorySelect = async (category) => {
+        const nextFilters = { ...filters, category };
+        setFilters(nextFilters);
+        setFilterError("");
+        setError("");
+        setSearching(true);
+        document.getElementById("upcoming-events")?.scrollIntoView({ behavior: "smooth" });
+
+        try {
+            const result = await fetchEventPage(nextFilters, sortKey, 1);
+            setEvents(result.events);
+            setTotalCount(result.totalCount);
+            setHasMore(result.hasMore);
+            setPage(1);
+            setAppliedFilters(nextFilters);
+        } catch (err) {
+            const msg = getApiErrorMessage(err, "Unable to filter events. Please try again.");
             setError(msg);
             showToast(msg, "error");
         } finally {
@@ -414,15 +440,94 @@ function Events() {
     }
 
     return (
-        <main className="page-container">
-            <div className="page-header">
-                <div>
-                    <h1>Upcoming Events</h1>
-                    <p className="page-subtitle">
-                        Discover events, filter by category, date, or price, and book your seats.
-                    </p>
+        <main className="page-container events-page">
+            <section className="discovery-hero" id="explore">
+                <div className="hero-copy">
+                    <span className="eyebrow"><Sparkles size={14} /> YOUR NEXT GREAT STORY STARTS HERE</span>
+                    <h1>Discover Experiences <span>Beyond Ordinary.</span></h1>
+                    <p>Explore extraordinary events, connect with amazing people, and make every moment count.</p>
+                    <form className="hero-search" id="discover" onSubmit={handleSearchSubmit} role="search">
+                        <Search size={20} />
+                        <input
+                            aria-label="Search events"
+                            name="name"
+                            type="search"
+                            placeholder="Search events, artists, or experiences"
+                            value={filters.name}
+                            onChange={handleFilterChange}
+                        />
+                        <button type="submit" className="btn btn-primary" disabled={searching}>
+                            {searching ? "Searching" : "Search"}<ArrowRight size={16} />
+                        </button>
+                    </form>
+                    <div className="hero-actions">
+                        <button type="button" className="btn btn-primary" onClick={() => document.getElementById("upcoming-events")?.scrollIntoView({ behavior: "smooth" })}>
+                            Explore events <ArrowDown size={16} />
+                        </button>
+                        <button type="button" className="btn btn-outline" onClick={() => document.getElementById("categories")?.scrollIntoView({ behavior: "smooth" })}>
+                            Browse categories <Compass size={16} />
+                        </button>
+                    </div>
+                    <div className="hero-proof"><span className="proof-dot" /> Live listings from your community <span className="proof-divider">•</span> Book securely in minutes</div>
                 </div>
-            </div>
+
+                {featuredEvent ? (
+                    <article className="featured-event-card">
+                        <EventBanner event={featuredEvent} status={getEventStatus(featuredEvent)} variant="hero" />
+                        <div className="featured-overlay" />
+                        <div className="featured-content">
+                            <span className="featured-label"><Sparkles size={13} /> FEATURED EXPERIENCE</span>
+                            <span className="featured-category">{featuredEvent.category}</span>
+                            <h2>{featuredEvent.name}</h2>
+                            <p className="featured-description">{featuredEvent.description || `A memorable experience awaits at ${featuredEvent.venue}.`}</p>
+                            <div className="featured-meta">
+                                <span><Calendar size={15} />{new Date(featuredEvent.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+                                <span><MapPin size={15} />{featuredEvent.venue}</span>
+                            </div>
+                            <div className="featured-footer">
+                                <span>Tickets from <strong>₹{Number(featuredEvent.ticketPrice).toLocaleString()}</strong></span>
+                                <button type="button" className="featured-button" onClick={() => setSelectedEvent(featuredEvent)} aria-label={`Explore ${featuredEvent.name}`}>
+                                    Explore event <ArrowRight size={16} />
+                                </button>
+                            </div>
+                        </div>
+                    </article>
+                ) : (
+                    <div className="hero-artwork" aria-hidden="true">
+                        <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
+                        <div className="hero-artwork-icon"><Compass size={46} /></div>
+                        <span className="artwork-caption">Find your next moment</span>
+                    </div>
+                )}
+            </section>
+
+            {categories.length > 0 && (
+                <section className="category-section" id="categories" aria-labelledby="categories-title">
+                    <div className="section-heading">
+                        <div><span className="eyebrow">FIND YOUR SCENE</span><h2 id="categories-title">Explore by category</h2></div>
+                        <span className="section-note">{categories.length} {categories.length === 1 ? "category" : "categories"} with live events</span>
+                    </div>
+                    <div className="category-grid">
+                        {categories.map((category, index) => (
+                            <button type="button" key={category} className={`category-card category-tone-${index % 4}`} onClick={() => handleCategorySelect(category)}>
+                                <span className="category-card-icon"><Compass size={19} /></span>
+                                <span><strong>{category}</strong><small>Discover experiences</small></span>
+                                <ArrowRight size={17} className="category-arrow" />
+                            </button>
+                        ))}
+                    </div>
+                </section>
+            )}
+
+            <section id="upcoming-events" className="events-listing">
+                <div className="page-header">
+                    <div>
+                        <span className="eyebrow">CURATED FOR YOU</span>
+                        <h1>Upcoming Events</h1>
+                        <p className="page-subtitle">Find your next favorite night, weekend, or big idea.</p>
+                    </div>
+                    <span className="live-indicator"><span /> Live availability</span>
+                </div>
 
             <section className="filter-panel" aria-label="Search and filter events">
                 <form onSubmit={handleSearchSubmit} className="filter-form">
@@ -781,6 +886,7 @@ function Events() {
                     onConfirmBooking={handleBooking}
                 />
             )}
+            </section>
         </main>
     );
 }

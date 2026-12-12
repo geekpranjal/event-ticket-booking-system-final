@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, TicketCheck } from "lucide-react";
 import { useAuth } from "../context/useAuth";
 import { useToast } from "../context/useToast";
 
@@ -104,8 +104,12 @@ function Register() {
     return (
         <div className="auth-container">
             <div className="auth-card">
+                <div className="auth-brand" aria-label="EVENTORA">
+                    <span className="brand-mark"><TicketCheck size={21} strokeWidth={2.2} /></span>
+                    <span>EVENTORA</span>
+                </div>
                 <h1>Create Account</h1>
-                <p>Join us and discover upcoming events.</p>
+                <p>Create your account and make room for something unforgettable.</p>
 
                 {error && (
                     <div className="error-message" role="alert">
